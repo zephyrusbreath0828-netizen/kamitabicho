@@ -1,24 +1,25 @@
 rules_version = '2';
 
-// ============================================================
-// 神旅帳 v1.2 - Cloud Firestore セキュリティルール
-//
-// コレクション:
-//   users/{uid}       本人のみ読み書き
-//   visits/{id}       本人のみ作成・削除（更新不可）
-//   goshuin/{id}      本人のみ作成・削除（メモのみ更新可）
-//   favorites/{id}    本人のみ作成・削除（ID は uid_shrineId）
-//   shrines/{id}      全員読み取り可・書き込み不可（visit_count の ±1 のみ許可）
-//   deities/benefits/regions  v1.2 マスタ（全員読み取り可）
-//   users/{uid}/collections/{kind}  図鑑の収集状態（本人のみ）
-//   rewards/{uid}     ポイントスナップショット（本人のみ）
-//   それ以外          全拒否
-//
-// 位置情報の 300m 判定はクライアント実装だが、distance_m <= 300 をサーバー側でも強制する。
-// ============================================================
-
+/**
+ * 神旅帳 v2.14.0 Firestore セキュリティルール
+ *
+ * 方針
+ *  - 個人データ（users / visits / goshuin / favorites / visit_history）は
+ *    「作成者本人（request.auth.uid）」だけが読み書きできる。
+ *  - マスタ（shrines / deities / benefits / regions）は誰でも読めるが、
+ *    書き込みは管理者（カスタムクレーム admin == true）だけ。
+ *    例外として、参拝登録に伴う shrines.visit_count の ±1 更新だけは
+ *    ログイン済みユーザーに許す（アプリの既存仕様）。
+ *  - 将来の subscriptions は本人だけが読め、書き込みは一切許さない
+ *    （Stripe Webhook を受けたサーバーの Admin SDK のみが更新する）。
+ *  - 用途が確認できないコレクション・サブコレクションは既定で拒否する。
+ *  - サーバー管理フィールド（プレミアム会員状態など）はクライアントから
+ *    更新できないよう users の更新差分から締め出す。
+ */
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    /* ---------------- helper ---------------- */
 
     function signedIn() {
       return request.auth != null;
@@ -28,174 +29,138 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-    function str(value, max) {
-      return value is string && value.size() > 0 && value.size() <= max;
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
     }
 
-    function optionalStr(value, max) {
-      return value == null || str(value, max);
+    /** クライアントから書き換えられてはならないサーバー管理フィールド */
+    function serverManagedFields() {
+      return [
+        'premium', 'is_premium', 'plan', 'subscription', 'subscriptions',
+        'entitlements', 'stripe_customer_id', 'stripe_subscription_id',
+        'role', 'roles', 'admin'
+      ];
     }
 
-    // ------------------------------------------------------------
-    // users/{uid}
-    // ------------------------------------------------------------
+    function touchedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    /* ---------------- ユーザー ---------------- */
+
     match /users/{uid} {
-      allow read: if isSelf(uid);
+      // 本人のみ取得・一覧可能
+      allow get, list: if isSelf(uid);
 
       allow create: if isSelf(uid)
         && request.resource.data.uid == uid
-        && str(request.resource.data.nickname, 24)
-        && optionalStr(request.resource.data.photo_url, 2048)
-        && request.resource.data.created_at is string
-        && request.resource.data.updated_at is string;
+        && !request.resource.data.keys().hasAny(serverManagedFields());
 
-      // プロフィール更新、または v1.2 のポイントスナップショット保存のみ許可
       allow update: if isSelf(uid)
-        && request.resource.data.uid == uid
-        && (
-          (str(request.resource.data.nickname, 24)
-            && optionalStr(request.resource.data.photo_url, 2048))
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['points', 'updated_at'])
-        );
+        && request.resource.data.uid == resource.data.uid
+        && !touchedKeys().hasAny(serverManagedFields());
 
-      // 退会処理はサーバー（Admin SDK）で行う
+      // 退会・アカウント削除は未実装のため、クライアントからの削除は不可
       allow delete: if false;
     }
 
-    // ------------------------------------------------------------
-    // visits/{visitId} — GPS 参拝記録
-    // ------------------------------------------------------------
+    /* ---------------- 参拝記録 ---------------- */
+
     match /visits/{visitId} {
-      allow read: if signedIn() && resource.data.user_id == request.auth.uid;
-
-      allow create: if signedIn()
-        && request.resource.data.user_id == request.auth.uid
-        && str(request.resource.data.shrine_id, 64)
-        && request.resource.data.visit_datetime is string
-        && request.resource.data.latitude is number
-        && request.resource.data.longitude is number
-        && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90
-        && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180
-        && (!('distance_m' in request.resource.data)
-            || (request.resource.data.distance_m is number
-                && request.resource.data.distance_m >= 0
-                && request.resource.data.distance_m <= 300));
-
-      // 記録の改ざんは不可（削除して再登録）。v1.2 の同期状態の更新のみ許可
+      allow get, list: if signedIn() && resource.data.user_id == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.user_id == request.auth.uid;
       allow update: if signedIn()
         && resource.data.user_id == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'synced_at'])
-        && request.resource.data.status in ['pending', 'synced'];
+        && request.resource.data.user_id == request.auth.uid;
       allow delete: if signedIn() && resource.data.user_id == request.auth.uid;
     }
 
-    // ------------------------------------------------------------
-    // goshuin/{goshuinId} — 御朱印帳
-    // ------------------------------------------------------------
+    /* ---------------- 御朱印 ---------------- */
+
     match /goshuin/{goshuinId} {
-      allow read: if signedIn() && resource.data.user_id == request.auth.uid;
+      allow get, list: if signedIn() && resource.data.user_id == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.user_id == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.user_id == request.auth.uid
+        && request.resource.data.user_id == request.auth.uid;
+      allow delete: if signedIn() && resource.data.user_id == request.auth.uid;
+    }
 
+    /* ---------------- お気に入り ---------------- */
+
+    match /favorites/{favoriteId} {
+      allow get, list: if signedIn() && resource.data.user_id == request.auth.uid;
       allow create: if signedIn()
         && request.resource.data.user_id == request.auth.uid
-        && str(request.resource.data.shrine_id, 64)
-        // Storage の URL もしくは移行時の data URL を許可（Firestore の 1MB 制限量内）
-        && str(request.resource.data.image_url, 900000)
-        && request.resource.data.memo is string
-        && request.resource.data.memo.size() <= 300
-        && request.resource.data.created_at is string
-        && (!('visited_date' in request.resource.data)
-            || (request.resource.data.visited_date is string
-                && request.resource.data.visited_date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
-
-      // メモの修正のみ許可
+        && favoriteId == request.auth.uid + '_' + request.resource.data.shrine_id;
       allow update: if signedIn()
         && resource.data.user_id == request.auth.uid
         && request.resource.data.user_id == request.auth.uid
-        && request.resource.data.memo is string
-        && request.resource.data.memo.size() <= 300;
-
-      allow delete: if signedIn() && resource.data.user_id == request.auth.uid;
-    }
-
-    // ------------------------------------------------------------
-    // favorites/{uid_shrineId}
-    // ------------------------------------------------------------
-    match /favorites/{favoriteId} {
-      allow read: if signedIn() && resource.data.user_id == request.auth.uid;
-
-      allow create: if signedIn()
-        && request.resource.data.user_id == request.auth.uid
-        && str(request.resource.data.shrine_id, 64)
         && favoriteId == request.auth.uid + '_' + request.resource.data.shrine_id;
-
-      allow update: if false;
       allow delete: if signedIn() && resource.data.user_id == request.auth.uid;
     }
 
-    // ------------------------------------------------------------
-    // shrines/{shrineId} — マスタ（投入は Admin SDK / シード）
-    // ------------------------------------------------------------
+    /* ---------------- 神社マスタ ---------------- */
+
     match /shrines/{shrineId} {
       allow read: if true;
-      allow create, delete: if false;
-
-      // 参拝数の増減のみ許可
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visit_count'])
-        && request.resource.data.visit_count is int
-        && (request.resource.data.visit_count == resource.data.visit_count + 1
-            || request.resource.data.visit_count == resource.data.visit_count - 1);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        // 参拝登録・削除に伴う訪問数カウンタの ±1 更新のみ一般ユーザーに許可
+        || (signedIn()
+            && touchedKeys().hasOnly(['visit_count'])
+            && request.resource.data.visit_count is int
+            && (request.resource.data.visit_count == resource.data.visit_count + 1
+                || request.resource.data.visit_count == resource.data.visit_count - 1));
     }
 
-    // ------------------------------------------------------------
-    // v1.2: deities / benefits / regions — マスタ（全員読み取り可・書き込み不可）
-    // ------------------------------------------------------------
+    /* ---------------- 公開マスタ ---------------- */
+
     match /deities/{deityId} {
       allow read: if true;
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     match /benefits/{benefitId} {
       allow read: if true;
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
     match /regions/{regionId} {
       allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    /* ---------------- 旧データ（読み取りのみ） ---------------- */
+
+    match /visit_history/{docId} {
+      allow get, list: if signedIn() && resource.data.user_id == request.auth.uid;
       allow write: if false;
     }
 
-    // ------------------------------------------------------------
-    // v1.2: ユーザー別の図鑑収集状態（users/{uid}/collections/{kind}）
-    // ------------------------------------------------------------
-    match /users/{uid}/collections/{kind} {
-      allow read: if isSelf(uid);
-      allow write: if isSelf(uid) && kind in ['benefits', 'deities'];
+    /* ---------------- プレミアム会員（v2.14.0 以降で追加予定） ---------------- */
+
+    match /subscriptions/{uid} {
+      // 本人は契約状態だけを読める。書き込みは Admin SDK（サーバー）のみ。
+      allow get: if isSelf(uid);
+      allow list: if isSelf(uid) && request.query.limit <= 1;
+      allow write: if false;
+
+      // 決済の内部情報・秘密情報はクライアントから一切参照させない
+      match /private/{docId} {
+        allow read, write: if false;
+      }
     }
 
-    // ------------------------------------------------------------
-    // v1.2: rewards / achievements ログ（本人のみ読み取り、書き込みはサーバー/クライアント検証付き）
-    // ------------------------------------------------------------
-    match /rewards/{uid} {
-      allow read: if isSelf(uid);
-      allow write: if isSelf(uid) && request.resource.data.uid == uid;
+    /* ---------------- 用途未確認のため拒否 ---------------- */
+
+    // achievements: 現在クライアントから未使用（users.achievements に保存）
+    // rewards: 現在未使用。許可が必要になった時点で用途を確認して追加する
+    match /achievements/{docId} {
+      allow read, write: if false;
     }
 
-    match /achievementLog/{logId} {
-      allow read: if signedIn() && resource.data.user_id == request.auth.uid;
-      allow create: if signedIn() && request.resource.data.user_id == request.auth.uid;
-      allow update, delete: if false;
-    }
-
-    // ------------------------------------------------------------
-    // v1.0 の旧コレクションは読み取りのみ許可（移行用。新規書き込みは不可）
-    // ------------------------------------------------------------
-    match /visit_history/{visitId} {
-      allow read: if signedIn() && resource.data.user_id == request.auth.uid;
-      allow create, update, delete: if false;
-    }
-
-    match /{document=**} {
+    match /rewards/{docId} {
       allow read, write: if false;
     }
   }
