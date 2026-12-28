@@ -1,20 +1,23 @@
 rules_version = '2';
 
 /**
- * 神旅帳 v2.14.0 Firestore セキュリティルール
+ * 神旅帳 v2.14.1 Firestore セキュリティルール
+ *
+ * v2.14.0 からの変更点
+ *  - users: 一覧取得(list)を廃止し、本人の get のみに限定（アプリは一覧を使わない）
+ *  - users: サーバー管理フィールドの追加・変更・削除をすべて拒否（既存どおり）
+ *  - shrines: 一般ユーザーの visit_count ±1 更新を廃止。マスタは管理者のみ書き込み可
+ *             （参拝登録は visits の作成のみで成立。カウンタ更新は失敗しても参拝登録は継続）
+ *  - subscriptions: 一覧(list)を廃止し、本人の契約状態の get のみに限定
+ *  - サブコレクションを含む未定義パスは既定で拒否
  *
  * 方針
  *  - 個人データ（users / visits / goshuin / favorites / visit_history）は
- *    「作成者本人（request.auth.uid）」だけが読み書きできる。
+ *    作成者本人（request.auth.uid）だけが読み書きできる。
  *  - マスタ（shrines / deities / benefits / regions）は誰でも読めるが、
  *    書き込みは管理者（カスタムクレーム admin == true）だけ。
- *    例外として、参拝登録に伴う shrines.visit_count の ±1 更新だけは
- *    ログイン済みユーザーに許す（アプリの既存仕様）。
- *  - 将来の subscriptions は本人だけが読め、書き込みは一切許さない
- *    （Stripe Webhook を受けたサーバーの Admin SDK のみが更新する）。
- *  - 用途が確認できないコレクション・サブコレクションは既定で拒否する。
- *  - サーバー管理フィールド（プレミアム会員状態など）はクライアントから
- *    更新できないよう users の更新差分から締め出す。
+ *  - subscriptions は本人だけが契約状態を読め、書き込みは Admin SDK（サーバー）のみ。
+ *  - 用途が確認できないコレクションは拒否する。
  */
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -33,7 +36,7 @@ service cloud.firestore {
       return signedIn() && request.auth.token.admin == true;
     }
 
-    /** クライアントから書き換えられてはならないサーバー管理フィールド */
+    /** クライアントから追加・変更・削除してはならないサーバー管理フィールド */
     function serverManagedFields() {
       return [
         'premium', 'is_premium', 'plan', 'subscription', 'subscriptions',
@@ -42,6 +45,7 @@ service cloud.firestore {
       ];
     }
 
+    /** 更新操作で実際に差分のあったキー（削除されたフィールドも含む） */
     function touchedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -49,8 +53,8 @@ service cloud.firestore {
     /* ---------------- ユーザー ---------------- */
 
     match /users/{uid} {
-      // 本人のみ取得・一覧可能
-      allow get, list: if isSelf(uid);
+      // 本人のみ取得可能（一覧取得は不可）
+      allow get: if isSelf(uid);
 
       allow create: if isSelf(uid)
         && request.resource.data.uid == uid
@@ -103,15 +107,18 @@ service cloud.firestore {
     /* ---------------- 神社マスタ ---------------- */
 
     match /shrines/{shrineId} {
+      // 読み取りは公開（検索・詳細・地方パック）
       allow read: if true;
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        // 参拝登録・削除に伴う訪問数カウンタの ±1 更新のみ一般ユーザーに許可
-        || (signedIn()
-            && touchedKeys().hasOnly(['visit_count'])
-            && request.resource.data.visit_count is int
-            && (request.resource.data.visit_count == resource.data.visit_count + 1
-                || request.resource.data.visit_count == resource.data.visit_count - 1));
+      // 書き込みは管理者のみ。一般ユーザーからの visit_count 更新も許可しない。
+      allow write: if isAdmin();
+      /*
+       * v2.14.0 は参拝登録に伴う visit_count の ±1 更新を一般ユーザーに許していたが、
+       * ログイン済みユーザーが連続実行すれば回数を不正に増やせるため v2.14.1 で廃止。
+       * アプリ側のカウンタ更新は try/catch のベストエフォート処理なので、
+       * 拒否されても参拝記録（visits）の保存は成立する。
+       * カウンタを再び動かす場合は、サーバー側集計（Admin SDK）を導入したうえで
+       * このルールは管理者のみのままにする。
+       */
     }
 
     /* ---------------- 公開マスタ ---------------- */
@@ -141,9 +148,8 @@ service cloud.firestore {
     /* ---------------- プレミアム会員（v2.14.0 以降で追加予定） ---------------- */
 
     match /subscriptions/{uid} {
-      // 本人は契約状態だけを読める。書き込みは Admin SDK（サーバー）のみ。
+      // 本人は契約状態だけを読める。一覧取得・書き込みは不可（Admin SDK のみ更新）。
       allow get: if isSelf(uid);
-      allow list: if isSelf(uid) && request.query.limit <= 1;
       allow write: if false;
 
       // 決済の内部情報・秘密情報はクライアントから一切参照させない
