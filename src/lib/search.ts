@@ -1,15 +1,20 @@
 /**
- * 神社検索（v2.14.2 全文検索）
+ * 神社検索（v2.14.3 全文検索・地名検索改善）
  *
  * - 空白区切りの AND 検索（全角・半角スペース対応）
  * - 都道府県と市区町村が別フィールドでも横断検索できる
+ * - 市区町村名は「既存 city → 住所からの抽出 → 緯度経度由来の補完データ」の順で解決
  * - 表記揺れ（全角/半角・ひらがな/カタカナ・大文字/小文字）を統一
  * - 既知の通称（こんぴらさん 等）に対応
  * - 検索対象: 名称・別名・都道府県・市区町村・住所・祭神・御利益・由緒/説明文
- * - 関連度スコアで並べ替え（同点は神社名 → ID で安定）
+ * - 関連度スコアで並べ替え
+ *   神社名完全一致 > 所在地の完全一致 > 神社名・別名の部分一致 > 所在地の部分一致
+ *   > 祭神・御利益 > 由緒/説明文
+ *   （所在地の完全一致は、神社名の部分一致より上位に置く＝地名検索で実際にそこにある神社を優先）
  * - 正規化済みインデックスを配列ごとにキャッシュ（20,000件でも入力ごとの再計算を抑える）
  */
 import { distanceMeters } from "@/lib/geo";
+import { effectiveCity } from "@/lib/locality";
 import type { ShrineSearchParams, ShrineSearchResult, ShrineV2 } from "@/lib/types";
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -62,11 +67,12 @@ const NAME_ALIASES: Array<{ key: string; aliases: string[] }> = [
   { key: "神明神社", aliases: ["しんめい"] },
 ];
 
-/** 都道府県の短縮表記（末尾の 都/府/県 を除いた形） */
-function prefectureAliases(pref: string): string[] {
-  const out = [pref];
-  if (pref.length > 2 && /(都|府|県)$/.test(pref)) out.push(pref.slice(0, -1));
-  return out;
+/** 都道府県の表記（末尾の 都/府/県 を除いた形を含む） */
+function prefectureKeys(pref: string): string[] {
+  const p = compact(pref);
+  if (!p) return [];
+  if (p.length > 2 && /(都|府|県)$/.test(p)) return [p, p.slice(0, -1)];
+  return [p];
 }
 
 /* ============================================================
@@ -82,6 +88,9 @@ type IndexRow = {
   s: ShrineV2;
   name: string;
   alias: string;
+  /** 所在地の完全一致キー（都道府県・その短縮・市区町村・都道府県+市区町村・住所全体・区付き） */
+  locExact: string[];
+  /** 所在地の部分一致用（都道府県+市区町村+住所を連結したもの） */
   place: string;
   deity: string;
   benefit: string;
@@ -110,6 +119,22 @@ function nameOf(map: Map<string, string> | undefined, id: string): string {
   return map?.get(id) ?? stripMasterPrefix(id);
 }
 
+/** 住所から「市+区」の形を取り出す（例: 千葉市若葉区） */
+function wardKey(pref: string, address: string, city: string): string {
+  const a = compact(address);
+  const p = compact(pref);
+  let rest = a;
+  if (p && rest.startsWith(p)) rest = rest.slice(p.length);
+  if (rest.length > 2 && /(都|府|県)$/.test(rest.slice(0, 4))) {
+    const m = /^(.{2,3}?[都府県])/.exec(rest);
+    if (m && m[1].startsWith(rest.slice(0, 2))) rest = rest.slice(m[1].length);
+  }
+  const m = /^([^0-9]{1,6}?市[^0-9]{1,4}?区)/.exec(rest);
+  if (!m) return "";
+  const key = m[1];
+  return key.startsWith(city) ? key : "";
+}
+
 function buildIndex(all: ShrineV2[], ctx: SearchContext): SearchIndex {
   const rows: IndexRow[] = [];
   const nameSet = new Map<string, string>();
@@ -126,26 +151,45 @@ function buildIndex(all: ShrineV2[], ctx: SearchContext): SearchIndex {
       if (name.includes(compact(a.key))) {
         for (const al of a.aliases) {
           aliasParts.push(compact(al));
-          if (!aliasSet.has(compact(al))) aliasSet.set(compact(al), s.name);
+          if (!aliasSet.has(compact(al))) aliasSet.set(compact(al), al);
         }
       }
     }
     const pref = s.prefecture ?? "";
-    const city = s.city ?? "";
-    const place = compact(
-      [...prefectureAliases(pref), city, s.address ?? ""].join(" "),
-    );
+    const pKeys = prefectureKeys(pref);
+    const city = compact(effectiveCity(s));
+    const addr = compact(s.address ?? "");
+    const place = [pKeys.join(""), city, addr].filter(Boolean).join("|") + "|" + [...pKeys, city, addr].join(" ");
+    const locExactList = new Set<string>();
+    for (const k of pKeys) if (k) locExactList.add(k);
+    if (city) {
+      locExactList.add(city);
+      for (const k of pKeys) locExactList.add(k + city);
+    }
+    if (addr) locExactList.add(addr);
+    const wk = wardKey(pref, s.address ?? "", city);
+    if (wk) locExactList.add(wk);
+
     const deityNames = (s.deities ?? []).map((id) => nameOf(ctx.deityNames, id)).filter(Boolean);
     const benefitNames = (s.benefits ?? []).map((id) => nameOf(ctx.benefitNames, id)).filter(Boolean);
     const deity = compact([...deityNames, s.main_deity ?? ""].join(" "));
     const benefit = compact(benefitNames.join(" "));
     const desc = compact(s.description ?? "");
 
-    rows.push({ s, name, alias: aliasParts.join(" "), place, deity, benefit, desc });
+    rows.push({
+      s,
+      name,
+      alias: aliasParts.join(" "),
+      locExact: Array.from(locExactList),
+      place,
+      deity,
+      benefit,
+      desc,
+    });
 
     if (name && !nameSet.has(name)) nameSet.set(name, s.name);
     if (pref && !prefSet.has(compact(pref))) prefSet.set(compact(pref), pref);
-    if (city && !citySet.has(compact(city))) citySet.set(compact(city), city);
+    if (city && !citySet.has(city)) citySet.set(city, effectiveCity(s));
     for (const d of deityNames) if (!deitySet.has(compact(d))) deitySet.set(compact(d), d);
     for (const b of benefitNames) if (!benefitSet.has(compact(b))) benefitSet.set(compact(b), b);
   }
@@ -176,7 +220,7 @@ function getIndex(all: ShrineV2[], ctx: SearchContext): SearchIndex {
    検索
    ============================================================ */
 
-/** 入力文字列を AND 検索のトークンへ分解 */
+/** 入力文字列を AND 検索のトークンへ分解（全角・半角スペース対応） */
 function tokenize(query?: string): string[] {
   if (!query) return [];
   const parts = normalizeText(query).split(" ").map(compact).filter(Boolean);
@@ -186,20 +230,27 @@ function tokenize(query?: string): string[] {
 /** 1トークンがあたったフィールドの重み（0 = 不一致） */
 function fieldScore(row: IndexRow, t: string): number {
   if (!t) return 0;
-  if (row.name === t) return 1000;
-  if (row.name.startsWith(t)) return 820;
-  if (row.name.includes(t)) return 700;
-  if (row.alias.includes(t)) return 620;
-  if (row.place.includes(t)) return 400;
-  if (row.deity.includes(t)) return 300;
-  if (row.benefit.includes(t)) return 260;
-  if (row.desc.includes(t)) return 120;
+  // 1. 神社名の完全一致
+  if (row.name === t) return 10000;
+  // 3. 所在地の完全一致（地名検索では実際の所在を神社名の部分一致より優先）
+  if (row.locExact.includes(t)) return 9200;
+  // 2. 神社名・別名の部分一致
+  if (row.name.startsWith(t)) return 7600;
+  if (row.name.includes(t)) return 5600;
+  if (row.alias.includes(t)) return 5200;
+  // 4. 所在地の部分一致（住所・郡部・町丁目など）
+  if (row.place.includes(t)) return 4200;
+  // 5. 祭神・御利益
+  if (row.deity.includes(t)) return 2400;
+  if (row.benefit.includes(t)) return 2100;
+  // 6. 由緒・歴史
+  if (row.desc.includes(t)) return 500;
   return 0;
 }
 
 export type SearchSuggestion = {
   label: string;
-  kind: "神社名" | "都道府県" | "市区町村" | "御利益" | "祭神";
+  kind: "神社名" | "別名" | "都道府県" | "市区町村" | "御利益" | "祭神";
 };
 
 /** 入力中の検索候補（最後のトークンに一致するもの、最大10件） */
@@ -231,8 +282,7 @@ export function buildSuggestions(
   };
 
   add(idx.names, "神社名", 5);
-  // 通称（こんぴらさん 等）からも神社名を候補に出す
-  add(idx.aliases, "神社名", 3);
+  add(idx.aliases, "別名", 3);
   add(idx.prefs, "都道府県", 2);
   add(idx.cities, "市区町村", 2);
   add(idx.benefits, "御利益", 2);

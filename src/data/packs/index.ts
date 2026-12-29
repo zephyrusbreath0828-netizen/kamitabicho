@@ -38,6 +38,7 @@ import deitiesKanto from "./deities-kanto.json";
 import benefitsKanto from "./benefits-kanto.json";
 import historyKanto from "./history-kanto.json";
 import { BENEFITS, deityGroupId } from "@/data/masters";
+import { effectiveCity } from "@/lib/locality";
 import type { ShrineV2 } from "@/lib/types";
 
 export type PackShrine = {
@@ -80,7 +81,7 @@ export function packShrines(regionId: string): ShrineV2[] {
 
 let allPackCache: ShrineV2[] | null = null;
 /**
- * 同梱の全国パック（v2.14.2 全文検索用）
+ * 同梱の全国パック（v2.14.2 全文検索用 / v2.14.3 市区町村補完込み）
  * 初回だけ全地方を展開して使い回す（検索のたびに再構築しない）。
  */
 export function allPackShrines(): ShrineV2[] {
@@ -103,7 +104,7 @@ function packRows(rows: PackShrine[], regionId: string): ShrineV2[] {
         description: "",
         image_url: "",
         visit_count: 0,
-        city: r.city || "",
+        city: effectiveCity(r),
         region: r.region || regionId,
         deities: [],
         benefits: [],

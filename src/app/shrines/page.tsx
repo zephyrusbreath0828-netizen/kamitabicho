@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 神社一覧（v2.14.2）
+ * 神社一覧（v2.14.3）
  * 全文検索（AND検索・表記揺れ対応） / 検索候補 / ページネーション
  * 地方・都道府県・参拝済み絞り込み / 現在地からの半径検索 / 地図表示
  */
@@ -46,6 +46,7 @@ export default function ShrinesPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [elsewhereTotal, setElsewhereTotal] = useState(0);
   const pageRef = useRef(1);
   const reqRef = useRef(0);
 
@@ -98,7 +99,18 @@ export default function ShrinesPage() {
           // 半径検索時は広めに取得してから端末側で距離で絞る
           pageSize: radiusKm ? 500 : PAGE_SIZE,
         });
+        // 絞り込みで0件のとき、絞り込み無しでの一致件数を調べる（v2.14.3）
+        let alt = 0;
+        if (res.total === 0 && debouncedQuery.trim() && (pref !== "すべて" || region !== "all")) {
+          try {
+            const loose = await searchShrines({ query: debouncedQuery.trim(), page: 1, pageSize: 1 });
+            alt = loose.total;
+          } catch {
+            alt = 0;
+          }
+        }
         if (reqId !== reqRef.current) return;
+        setElsewhereTotal(alt);
         setResult(res);
         setItems((prev) => (append ? [...prev, ...res.items] : res.items));
         pageRef.current = page;
@@ -327,7 +339,15 @@ export default function ShrinesPage() {
         ) : list.length === 0 ? (
           <EmptyState
             title="該当する神社がありません"
-            description={!online ? "端末に保存済みのデータに該当がありません。オンラインで検索すると全国を対象にできます。" : "検索条件を変更するか、絞り込みを解除してお試しください。"}
+            description={
+              elsewhereTotal > 0
+                ? `現在の絞り込み（地方・都道府県）では該当しません。絞り込みを解除すると${elsewhereTotal.toLocaleString("ja-JP")}件見つかります。`
+                : !online
+                  ? "端末に保存済みのデータに該当がありません。オンラインで検索すると全国を対象にできます。"
+                  : debouncedQuery.trim()
+                    ? `「${debouncedQuery.trim()}」に一致する神社が見つかりませんでした。市区町村名が未登録の神社があるため、都道府県名や神社名でもお試しください。`
+                    : "検索条件を変更するか、絞り込みを解除してお試しください。"
+            }
             mark="無"
           />
         ) : (
@@ -358,6 +378,10 @@ export default function ShrinesPage() {
             {loadingMore ? "読み込んでいます…" : `さらに読み込む（残り${result.total - items.length}件）`}
           </button>
         )}
+
+        <p className="pt-1 text-center text-[0.62rem] leading-relaxed text-sumi-mute">
+          市区町村名は、住所に記載がある場合は住所から、無い場合は国土地理院の逆ジオコーディングにより補完しています。
+        </p>
       </div>
     </div>
   );
