@@ -1,4 +1,5 @@
 "use client";
+import { AdSlot } from "@/components/ui";
 
 /**
  * 御利益図鑑（v2.12.0）
@@ -637,6 +638,9 @@ export default function BenefitsPage() {
           </div>
         </div>
       )}
+      <div className="px-4">
+        <AdSlot slot="benefits-zukan" />
+      </div>
     </div>
   );
 }

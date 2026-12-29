@@ -116,7 +116,7 @@ export default function LoginPage() {
           <br />
           位置情報は参拝記録の登録判定にのみ使用します。
         </p>
-        <p className="mt-2 pb-4 text-center text-[0.66rem] text-sumi-mute">神旅帳 v2.14.3</p>
+        <p className="mt-2 pb-4 text-center text-[0.66rem] text-sumi-mute">神旅帳 v2.15.0</p>
       </div>
     </div>
   );

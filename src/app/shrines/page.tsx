@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import ShrineCard from "@/components/ShrineCard";
 import ShrineMap from "@/components/ShrineMap";
-import { EmptyState } from "@/components/ui";
+import { AdSlot, EmptyState } from "@/components/ui";
 import { useApp } from "@/lib/app-context";
 import { distanceMeters, usePosition } from "@/lib/geo";
 import { buildSuggestions, type SearchContext } from "@/lib/search";
@@ -378,6 +378,8 @@ export default function ShrinesPage() {
             {loadingMore ? "読み込んでいます…" : `さらに読み込む（残り${result.total - items.length}件）`}
           </button>
         )}
+
+        <AdSlot slot="shrine-search-results" />
 
         <p className="pt-1 text-center text-[0.62rem] leading-relaxed text-sumi-mute">
           市区町村名は、住所に記載がある場合は住所から、無い場合は国土地理院の逆ジオコーディングにより補完しています。

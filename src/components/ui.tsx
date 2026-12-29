@@ -4,6 +4,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AchievementProgress } from "@/lib/achievements";
+import { useEffect, useState } from "react";
+import { ADSENSE, adsRenderable } from "@/lib/monetization";
 
 export function SectionTitle({
   title,
@@ -173,6 +175,37 @@ export function AchievementBadge({
           ✓
         </span>
       )}
+    </div>
+  );
+}
+
+
+/**
+ * 広告枠（v2.15.0 設計のみ）
+ * 環境変数 NEXT_PUBLIC_ADSENSE_CLIENT が未設定、または ADSENSE.enabled が false のあいだは何も描画しない。
+ * 未設定時に空白の枠を残さないため、ラッパー要素も出力しない。
+ */
+export function AdSlot({ slot, className = "" }: { slot: string; className?: string }) {
+  const [ready, setReady] = useState(false);
+  const renderable = adsRenderable(slot);
+  useEffect(() => {
+    if (!renderable) return;
+    try {
+      const w = window as unknown as { adsbygoogle?: unknown[] };
+      (w.adsbygoogle = w.adsbygoogle || []).push({});
+    } catch {
+      /* 広告スクリプト未読込の場合は何もしない */
+    }
+    setReady(true);
+  }, [renderable]);
+  if (!renderable) return null;
+  return (
+    <div data-ad-slot={slot} aria-label="広告" className={`my-3 overflow-hidden rounded-xl border border-washi-line bg-paper ${className}`}>
+      <ins
+        className="adsbygoogle"
+        style={{ display: ready ? "block" : "none" }}
+        data-ad-client={ADSENSE.client}
+      />
     </div>
   );
 }

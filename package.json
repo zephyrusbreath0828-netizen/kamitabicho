@@ -1,8 +1,8 @@
 {
   "name": "kamitabicho",
-  "version": "2.14.3",
+  "version": "2.15.0",
   "private": true,
-  "description": "神旅帳 v2.14.3 - 全国の神社巡礼アプリ（PWA / Firebase）",
+  "description": "神旅帳 v2.15.0 - 全国の神社巡礼アプリ（PWA / Firebase）",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",

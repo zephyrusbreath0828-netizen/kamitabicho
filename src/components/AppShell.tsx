@@ -181,6 +181,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {!isLogin && (
         <>
           <InstallPrompt />
+          <footer className="px-4 pb-1 pt-1 text-center text-[0.66rem] text-sumi-mute print:hidden">
+            <nav aria-label="情報" className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+              <Link href="/premium">プレミアム会員</Link>
+              <Link href="/about">運営者情報</Link>
+              <Link href="/privacy">プライバシーポリシー</Link>
+              <Link href="/terms">利用規約</Link>
+              <Link href="/contact">お問い合わせ</Link>
+            </nav>
+          </footer>
           <nav aria-label="メインメニュー" className="tabbar">
             <ul className="grid grid-cols-5">
               {NAV.map((item) => {

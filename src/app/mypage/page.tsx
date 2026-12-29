@@ -294,7 +294,27 @@ export default function MyPage() {
           </span>
         </Link>
 
-        <p className="pb-2 text-center text-[0.66rem] text-sumi-mute">神旅帳 v2.14.3</p>
+        <Link href="/premium" className="wa-card flex items-center gap-3 px-4 py-3">
+          <span className="text-kin" aria-hidden>
+            ✦
+          </span>
+          <div className="flex-1">
+            <p className="text-[0.9rem] font-semibold">プレミアム会員（準備中）</p>
+            <p className="text-[0.72rem] text-sumi-mute">月額300円（税込・予定）／広告非表示などを予定</p>
+          </div>
+          <span className="text-sumi-mute" aria-hidden>
+            ›
+          </span>
+        </Link>
+
+        <nav aria-label="情報" className="flex flex-wrap justify-center gap-x-3 gap-y-1.5 pb-1 text-[0.7rem] text-sumi-mute">
+          <Link href="/about">運営者情報</Link>
+          <Link href="/privacy">プライバシーポリシー</Link>
+          <Link href="/terms">利用規約</Link>
+          <Link href="/contact">お問い合わせ</Link>
+        </nav>
+
+        <p className="pb-2 text-center text-[0.66rem] text-sumi-mute">神旅帳 v2.15.0</p>
       </div>
     </div>
   );

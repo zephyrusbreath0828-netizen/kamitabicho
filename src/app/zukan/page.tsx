@@ -1,4 +1,5 @@
 "use client";
+import { AdSlot } from "@/components/ui";
 
 /** 図鑑（v1.2）: 御利益コレクション / 祭神図鑑 */
 import { useMemo, useState } from "react";
@@ -427,6 +428,9 @@ export default function ZukanPage() {
           </div>
         </div>
       )}
+      </div>
+      <div className="px-4">
+        <AdSlot slot="deities-zukan" />
       </div>
     </div>
   );

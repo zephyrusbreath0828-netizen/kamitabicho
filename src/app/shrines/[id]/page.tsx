@@ -1,4 +1,5 @@
 "use client";
+import { AdSlot } from "@/components/ui";
 
 /**
  * 神社詳細
@@ -229,6 +230,8 @@ export default function ShrineDetailPage() {
             </ul>
           )}
         </section>
+
+        <AdSlot slot="shrine-detail" />
 
         <p className="pb-2 text-center text-[0.68rem] text-sumi-mute">
           神社情報は変更される場合があります。お出かけ前に公式サイトをご確認ください。
