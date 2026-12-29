@@ -78,6 +78,16 @@ export function packShrines(regionId: string): ShrineV2[] {
   return applySubMasters(packRows(RAW[regionId] ?? [], regionId));
 }
 
+let allPackCache: ShrineV2[] | null = null;
+/**
+ * 同梱の全国パック（v2.14.2 全文検索用）
+ * 初回だけ全地方を展開して使い回す（検索のたびに再構築しない）。
+ */
+export function allPackShrines(): ShrineV2[] {
+  if (!allPackCache) allPackCache = PACK_REGIONS.flatMap((r) => packShrines(r));
+  return allPackCache;
+}
+
 function packRows(rows: PackShrine[], regionId: string): ShrineV2[] {
   return rows.map(
     (r) =>

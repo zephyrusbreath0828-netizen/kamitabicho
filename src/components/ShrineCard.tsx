@@ -11,12 +11,14 @@ export default function ShrineCard({
   visited,
   visitCount,
   variant = "row",
+  benefitsText,
 }: {
   shrine: Shrine;
   distance?: number | null;
   visited?: boolean;
   visitCount?: number;
   variant?: "row" | "tile";
+  benefitsText?: string;
 }) {
   if (variant === "tile") {
     return (
@@ -61,8 +63,9 @@ export default function ShrineCard({
           {visited && <span className="badge-visited shrink-0">✓ 参拝済</span>}
         </div>
         <p className="mt-0.5 truncate text-[0.78rem] text-sumi-mute">
-          {shrine.prefecture}・{shrine.main_deity.split("・")[0]}
+          {[shrine.prefecture, (shrine as { city?: string }).city, shrine.main_deity.split("・")[0]].filter(Boolean).join("・")}
         </p>
+        {benefitsText && <p className="truncate text-[0.72rem] text-kin">{benefitsText}</p>}
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.74rem] text-sumi-soft">
           {typeof distance === "number" && (
             <span className="font-semibold text-shu">現在地から {formatDistance(distance)}</span>

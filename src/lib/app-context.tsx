@@ -43,7 +43,7 @@ import {
 } from "@/lib/local-db";
 import { searchInArray } from "@/lib/search";
 import { hasRegionUpdate, nearestPrefecture } from "@/data/masters";
-import { applySubMasters, packShrines, packShrinesFromJson, packCount, withPackCounts } from "@/data/packs";
+import { allPackShrines, applySubMasters, packShrines, packShrinesFromJson, packCount, withPackCounts } from "@/data/packs";
 import { listLocalPacks } from "@/lib/region-packs";
 type MigrationReport = { from: number; to: number; skipped: boolean; legacyVisits: number; points: number; benefits: number; deities: number; errors: string[] };
 import type {
@@ -102,6 +102,8 @@ type AppContextValue = {
   pendingVisits: PendingVisit[];
   lastSyncAt: string | null;
   localShrineTotal: number;
+  /** 検索対象（同梱の全国パック＋端末保存分を統合, v2.14.2） */
+  searchPool: ShrineV2[];
   syncing: boolean;
   syncNow: () => Promise<SyncOutcome>;
   downloadRegion: (regionId: RegionId) => Promise<number>;
@@ -654,63 +656,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return applySubMasters(Array.from(map.values()));
   }, [shrines, localShrines]);
 
+  /** 全国パックを含む検索対象プール（v2.14.2）。同梱パックは初回のみ展開して使い回す */
+  const nationwide = useMemo(() => {
+    const map = new Map<string, ShrineV2>();
+    for (const s of allPackShrines()) map.set(s.id, s);
+    for (const s of shrines) map.set(s.id, s);
+    for (const s of localShrines) map.set(s.id, s);
+    return applySubMasters(Array.from(map.values()));
+  }, [shrines, localShrines]);
+
   const searchShrines = useCallback(
     async (params: ShrineSearchParams): Promise<ShrineSearchResult> => {
       const ctx = {
         deityNames: new Map(deities.map((d) => [d.id, d.name])),
         benefitNames: new Map(benefits.map((b) => [b.id, b.name])),
       };
-      // 検索対象 = 標準神社データ ＋ ダウンロード済み地域パック（オンライン/オフライン共通）
-      // 画面の状態反映より先に検索が走る場合があるため、未読込なら IndexedDB を直接参照する
-      let localRows = localShrines;
-      if (!localRows.length) {
-        try {
-          localRows = (await allLocalShrines()) as ShrineV2[];
-        } catch {
-          localRows = [];
-        }
-      }
-      let pool = allShrines;
-      if (localRows.length && localRows.length !== localShrines.length) {
-        const map = new Map<string, ShrineV2>();
-        for (const s2 of shrines) map.set(s2.id, s2);
-        for (const s2 of localRows) map.set(s2.id, s2);
-        pool = Array.from(map.values());
-      }
-
-      // オンライン: 未保存の配布地域なら自動取得してから検索（利用者は意識しない）
-      if (typeof navigator !== "undefined" && navigator.onLine && params.region && (params.page ?? 1) === 1) {
-        try {
-          const saved = await listDownloads();
-          const region = regions.find((r) => r.id === params.region);
-          if (region && region.release !== "preparing" && !saved.some((d) => d.region_id === region.id)) {
-            await downloadRegion(region.id);
-          }
-        } catch {
-          /* 自動取得に失敗しても検索は続行する */
-        }
-      }
-
-      // 薄い端末データしか無い場合のみ Firestore の該当地域を補完（パックがあればそちらを優先）
-      if (typeof navigator !== "undefined" && navigator.onLine) {
-        try {
-          const covered = params.region
-            ? pool.filter((s) => (s.region ?? (s as { region_id?: string }).region_id) === params.region).length
-            : pool.filter((s) => !params.prefecture || s.prefecture === params.prefecture).length;
-          if (covered < 30) {
-            const remote = await backend.searchShrines({ ...params, page: 1, pageSize: 2000 });
-            if (remote.items.length) {
-              return searchInArray([...pool, ...remote.items], params, ctx, "firestore");
-            }
-          }
-        } catch {
-          /* Firestore 不達時は端末データで継続 */
-        }
-      }
-
-      return searchInArray(pool, params, ctx, localRows.length ? "local" : "bundled");
+      // 検索対象は同梱の全国パック＋端末保存分（ネットワークからの再取得は行わない）
+      return searchInArray(nationwide, params, ctx, localShrines.length ? "local" : "bundled");
     },
-    [backend, deities, benefits, regions, downloadRegion, allShrines, localShrines],
+    [nationwide, deities, benefits, localShrines.length],
   );
 
   /* ---------------- 導出値 ---------------- */
@@ -801,6 +765,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pendingVisits,
     lastSyncAt,
     localShrineTotal,
+    searchPool: nationwide,
     syncing,
     syncNow,
     downloadRegion,
