@@ -1,28 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ContactActions } from "@/components/ui";
 import {
+  APP_VERSION,
   CONTACT_CATEGORIES,
-  CONTACT_INFO,
   FREE_FEATURES,
   OPERATOR_INFO,
-  OPERATOR_UNSET,
   PREMIUM_FEATURES,
   PREMIUM_PLAN,
 } from "@/lib/monetization";
 
 /**
- * 情報ページ（v2.15.0）
+ * 情報ページ（v2.15.1: BlueStamp 運営情報を反映）
  * /privacy /terms /about /contact /premium を1つのルートで配信する
  * （GitHub アップロード用のファイル数上限100を守るため。内容はページごとに切り替え）
  */
 
+const UPDATED = "2027年1月1日";
+
 const PAGES = {
-  privacy: { title: "プライバシーポリシー", eyebrow: "PRIVACY", updated: "2026年12月29日" },
-  terms: { title: "利用規約", eyebrow: "TERMS", updated: "2026年12月29日" },
-  about: { title: "運営者情報", eyebrow: "ABOUT", updated: "2026年12月29日" },
-  contact: { title: "お問い合わせ", eyebrow: "CONTACT", updated: "2026年12月29日" },
-  premium: { title: "プレミアム会員のご案内", eyebrow: "PREMIUM", updated: "2026年12月29日" },
+  privacy: { title: "プライバシーポリシー", eyebrow: "PRIVACY", updated: UPDATED },
+  terms: { title: "利用規約", eyebrow: "TERMS", updated: UPDATED },
+  about: { title: "運営者情報", eyebrow: "ABOUT", updated: UPDATED },
+  contact: { title: "お問い合わせ", eyebrow: "CONTACT", updated: UPDATED },
+  premium: { title: "プレミアム会員のご案内", eyebrow: "PREMIUM", updated: UPDATED },
 } as const;
 
 type Slug = keyof typeof PAGES;
@@ -36,7 +38,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const page = PAGES[slug as Slug];
   if (!page) return { title: "神旅帳" };
-  return { title: `${page.title} | 神旅帳`, description: `神旅帳の${page.title}です。` };
+  return { title: `${page.title} | 神旅帳`, description: `神旅帳（BlueStamp運営）の${page.title}です。` };
 }
 
 /* ============================================================
@@ -50,7 +52,9 @@ function InfoLayout({ slug, children }: { slug: Slug; children: React.ReactNode 
       <header className="border-b border-washi-line bg-gradient-to-b from-paper to-washi px-4 pb-5 pt-6">
         <p className="text-[0.62rem] font-semibold tracking-[0.28em] text-kin">{page.eyebrow}</p>
         <h1 className="font-mincho mt-1 text-[1.5rem] font-semibold leading-tight text-sumi">{page.title}</h1>
-        <p className="mt-1 text-[0.7rem] text-sumi-mute">神旅帳 v2.15.0・最終更新 {page.updated}</p>
+        <p className="mt-1 text-[0.7rem] text-sumi-mute">
+          神旅帳 v{APP_VERSION}・最終更新 {page.updated}
+        </p>
       </header>
       <article className="space-y-4 px-4 py-5 text-[0.84rem] leading-relaxed text-sumi-soft">{children}</article>
       <footer className="border-t border-washi-line px-4 py-4">
@@ -61,6 +65,9 @@ function InfoLayout({ slug, children }: { slug: Slug; children: React.ReactNode 
           <Link href="/terms">利用規約</Link>
           <Link href="/contact">お問い合わせ</Link>
         </nav>
+        <p className="mt-2 text-center text-[0.62rem] text-sumi-mute">
+          開発・配信：BlueStamp（個人運営）
+        </p>
       </footer>
     </div>
   );
@@ -80,12 +87,12 @@ function Block({ heading, children }: { heading: string; children: React.ReactNo
    ============================================================ */
 
 function Privacy() {
-  const contact = CONTACT_INFO.email;
+  const mail = OPERATOR_INFO.email;
   return (
     <>
       <Block heading="1. 基本方針">
         <p>
-          神旅帳（以下「本サービス」）は、個人情報の保護に関する法律その他の関係法令を遵守し、利用者の情報を適切に取り扱います。本ポリシーは、本サービスが取得する情報、利用目的、保存先、管理方法を説明するものです。
+          神旅帳（以下「本サービス」）は、<strong>BlueStamp</strong>（個人運営：<strong>宮竹友孝</strong>）が開発・運営しています。個人情報の保護に関する法律その他の関係法令を遵守し、利用者の情報を適切に取り扱います。本ポリシーは、本サービスが取得する情報、利用目的、保存先、管理方法を説明するものです。
         </p>
       </Block>
       <Block heading="2. 取得する情報">
@@ -95,7 +102,7 @@ function Privacy() {
             <strong>Googleログイン情報</strong>：Googleアカウントでログインした場合、メールアドレス、表示名、プロフィール画像のURL、および Firebase Authentication が発行するユーザーIDを取得します。パスワードは取得しません。
           </li>
           <li>
-            <strong>参拝記録</strong>：参拝した神社のID、参拝日時、神社からの距離、メモなど、利用者が登録した内容。
+            <strong>参拝記録</strong>：参拝した神社のID、参拝日時、登録時の位置情報（緯度・経度）、神社からの距離、メモなど、利用者が登録した内容。
           </li>
           <li>
             <strong>御朱印</strong>：利用者が撮影・アップロードした画像（Cloudinary に保存）と、神社ID・日付などの付随情報。
@@ -163,12 +170,16 @@ function Privacy() {
       </Block>
       <Block heading="10. 個人情報の管理">
         <p>
-          取得した情報は、利用者ごとのアクセス制御（Firestore セキュリティルール）により保護し、他の利用者が閲覧・変更できないようにしています。通信は HTTPS で暗号化されます。本サービスの運営上必要な範囲を超えて情報を利用することはありません。
+          取得した情報は、利用者ごとのアクセス制御（Firestore セキュリティルール）により保護し、他の利用者が閲覧・変更できないようにしています。通信は HTTPS で暗号化されます。情報の取り扱いは運営者（宮竹友孝）が管理し、本サービスの運営上必要な範囲を超えて利用することはありません。
         </p>
       </Block>
       <Block heading="11. 開示・訂正・削除">
         <p>
-          利用者は、マイページ等から参拝記録・御朱印・お気に入りを削除できます。アカウントに紐づくデータの開示・訂正・削除をご希望の場合は、お問い合わせ窓口（<Link href="/contact">お問い合わせ</Link>）からご連絡ください。本人確認のうえ対応します。
+          利用者は、マイページ等から参拝記録・御朱印・お気に入りを削除できます。アカウントに紐づくデータの開示・訂正・削除をご希望の場合は、<strong>BlueStamp お問い合わせ窓口</strong>（
+          <a href={`mailto:${mail}?subject=${encodeURIComponent("【神旅帳】個人情報関連")}`} className="text-shu underline">
+            {mail}
+          </a>
+          ）まで、件名を「【神旅帳】個人情報関連」としてご連絡ください。本人確認のうえ対応します。
         </p>
       </Block>
       <Block heading="12. ポリシーの改定">
@@ -178,15 +189,14 @@ function Privacy() {
       </Block>
       <Block heading="13. お問い合わせ">
         <p>
-          {contact ? (
-            <>
-              本ポリシーに関するお問い合わせは <a href={`mailto:${contact}`}>{contact}</a> までご連絡ください。
-            </>
-          ) : (
-            <>
-              お問い合わせ窓口は<strong>公開前に設定します</strong>。現在は受付窓口が未設定のため、送信フォームは設置していません。詳しくは <Link href="/contact">お問い合わせ</Link> ページをご覧ください。
-            </>
-          )}
+          本ポリシーに関するお問い合わせは、BlueStamp お問い合わせ窓口（
+          <a href={`mailto:${mail}?subject=${encodeURIComponent("【神旅帳】その他")}`} className="text-shu underline">
+            {mail}
+          </a>
+          ）までご連絡ください。お問い合わせの分類と件名の書き方は <Link href="/contact" className="text-shu underline">お問い合わせ</Link> ページに記載しています。
+        </p>
+        <p className="text-[0.76rem] text-sumi-mute">
+          運営：BlueStamp（個人運営：宮竹友孝）／最終更新：{UPDATED}
         </p>
       </Block>
     </>
@@ -198,16 +208,20 @@ function Privacy() {
    ============================================================ */
 
 function Terms() {
+  const mail = OPERATOR_INFO.email;
   return (
     <>
-      <Block heading="第1条（サービスの目的）">
+      <Block heading="第1条（サービスの目的・提供者）">
         <p>
           神旅帳（以下「本サービス」）は、利用者が神社を訪れた記録（参拝記録）や御朱印を残し、神社・祭神・御利益を調べるための情報提供を目的とするアプリです。
+        </p>
+        <p>
+          本サービスは、<strong>BlueStamp</strong>（開発・配信ブランド。法人ではなく個人運営）の運営者 <strong>宮竹友孝</strong> が提供します。
         </p>
       </Block>
       <Block heading="第2条（利用条件）">
         <p>
-          利用者は、本規約に同意のうえ本サービスを利用するものとします。本サービスは無料で利用できます。将来、有料のプレミアム会員を提供する場合は、第10条に従います。
+          利用者は、本規約に同意のうえ本サービスを利用するものとします。本サービスは<strong>現在、基本無料で利用できます</strong>。将来、広告の表示および有料のプレミアム会員を導入する予定ですが、現在は契約・決済の機能を提供していません。有料サービスを開始する場合は第10条に従います。
         </p>
       </Block>
       <Block heading="第3条（ユーザーアカウント）">
@@ -234,12 +248,12 @@ function Terms() {
           本サービスに掲載する神社名・所在地・祭神・御利益・由緒などの情報は、公開情報や地図データをもとに作成しており、内容の正確性・完全性・最新性を保証するものではありません。誤りや変更（移転・合祀・名称変更など）が含まれる場合があります。
         </p>
         <p>
-          <strong>実際に参拝される前に、必ず神社の公式情報や現地の表示をご確認ください。</strong>参拝時間・駐車場・お祭りの日程などは、神社へ直接お問い合わせください。
+          <strong>実際に参拝される前に、必ず神社の公式情報や現地の表示をご確認ください。</strong>参拝時間・駐車場・お祭りの日程などは、神社へ直接お問い合わせください。情報の誤りは <Link href="/contact" className="text-shu underline">お問い合わせ</Link> からご連絡いただけます。
         </p>
       </Block>
       <Block heading="第7条（位置情報の利用）">
         <p>
-          現在地の情報は、距離の表示・半径検索・地図表示のために利用します。詳細は <Link href="/privacy">プライバシーポリシー</Link> に定めます。
+          現在地の情報は、距離の表示・半径検索・地図表示のために利用します。詳細は <Link href="/privacy" className="text-shu underline">プライバシーポリシー</Link> に定めます。
         </p>
       </Block>
       <Block heading="第8条（サービスの変更・停止）">
@@ -252,9 +266,12 @@ function Terms() {
           本サービスの利用により生じた損害について、運営者の故意または重大な過失による場合を除き、運営者は責任を負いません。ただし、利用者が消費者契約法上の消費者である場合、同法その他の法令により認められる権利を制限するものではありません。
         </p>
       </Block>
-      <Block heading="第10条（有料サービスの導入時の取り扱い）">
+      <Block heading="第10条（広告・有料サービス導入時の取り扱い）">
         <p>
-          本サービスは現在、有料サービスを提供していません。将来、プレミアム会員（月額300円・税込予定）を提供する場合、料金・提供内容・解約方法・返金の条件を本ページおよびプレミアム会員案内ページに明記し、利用者の申込みにより契約が成立します。有料サービスの開始にあたっては、本規約を改定します。
+          本サービスは現在、広告を配信しておらず、有料サービスも提供していません。将来、Google AdSense による広告の表示、およびプレミアム会員（月額300円・税込予定）を導入する予定です。
+        </p>
+        <p>
+          有料サービスを開始する場合、料金・提供内容・解約方法・返金の条件を本ページおよびプレミアム会員案内ページに明記し、利用者の申込みにより契約が成立します。開始にあたっては、本規約を改定します。現在は申込み・決済の機能がないため、契約は成立しません。
         </p>
       </Block>
       <Block heading="第11条（規約の変更）">
@@ -264,7 +281,14 @@ function Terms() {
       </Block>
       <Block heading="第12条（お問い合わせ）">
         <p>
-          本規約に関するお問い合わせは <Link href="/contact">お問い合わせ</Link> ページからご連絡ください。お問い合わせ窓口は公開前に設定します。
+          本規約に関するお問い合わせは、BlueStamp お問い合わせ窓口（
+          <a href={`mailto:${mail}?subject=${encodeURIComponent("【神旅帳】その他")}`} className="text-shu underline">
+            {mail}
+          </a>
+          ）までご連絡ください。分類ごとの件名は <Link href="/contact" className="text-shu underline">お問い合わせ</Link> ページに記載しています。
+        </p>
+        <p className="text-[0.76rem] text-sumi-mute">
+          提供者：BlueStamp（個人運営：宮竹友孝）／最終更新：{UPDATED}
         </p>
       </Block>
     </>
@@ -278,16 +302,23 @@ function Terms() {
 function About() {
   const op = OPERATOR_INFO;
   const rows: Array<[string, string]> = [
-    ["運営者", op.name || OPERATOR_UNSET],
-    ["所在地", op.address || OPERATOR_UNSET],
-    ["電話番号", op.phone || OPERATOR_UNSET],
-    ["お問い合わせ", op.contact || OPERATOR_UNSET],
+    ["アプリ名", op.appName],
+    ["開発・配信", op.brand],
+    ["運営者", op.name],
+    ["運営形態", op.entity],
+    ["お問い合わせ", op.email],
+    ["公開URL", op.siteUrl],
   ];
   return (
     <>
       <Block heading="アプリ名">
-        <p className="font-mincho text-[1.05rem] font-semibold text-sumi">神旅帳（かみたびちょう）</p>
+        <p className="font-mincho text-[1.05rem] font-semibold text-sumi">{op.appName}（かみたびちょう）</p>
         <p>全国の神社を調べ、参拝の記録と御朱印を残せる WEB アプリ（PWA）です。</p>
+      </Block>
+      <Block heading="BlueStamp について">
+        <p>
+          <strong>BlueStamp</strong> は、個人運営のアプリ開発・配信ブランドです。<strong>法人ではなく</strong>、運営者 <strong>宮竹友孝</strong> が個人として開発・運営しています。
+        </p>
       </Block>
       <Block heading="サービス概要・開発目的">
         <p>
@@ -309,19 +340,20 @@ function About() {
           {rows.map(([k, v]) => (
             <div key={k} className="flex items-start gap-3 px-3 py-2">
               <dt className="w-24 shrink-0 text-[0.76rem] text-sumi-mute">{k}</dt>
-              <dd className="text-[0.82rem] text-sumi">{v}</dd>
+              <dd className="text-[0.82rem] break-all text-sumi">{v}</dd>
             </div>
           ))}
         </dl>
-        {(!op.name || !op.address || !op.phone || !op.contact) && (
-          <p className="rounded-xl border border-kin/40 bg-[rgba(168,137,79,0.1)] px-3 py-2 text-[0.74rem] leading-relaxed text-[#7a5f2c]">
-            運営者情報のうち「公開前に設定（未確定）」の項目は、公開前に運営者が記入する必要があります（環境変数 NEXT_PUBLIC_OPERATOR_NAME / NEXT_PUBLIC_OPERATOR_ADDRESS / NEXT_PUBLIC_OPERATOR_PHONE / NEXT_PUBLIC_CONTACT_EMAIL）。
-          </p>
-        )}
+        <p className="text-[0.72rem] leading-relaxed text-sumi-mute">
+          法人格のない個人運営のため、所在地・電話番号は公開していません。お問い合わせはメールでお願いします。
+        </p>
       </Block>
       <Block heading="お問い合わせ窓口">
         <p>
-          <Link href="/contact">お問い合わせ</Link> ページをご覧ください。受付窓口は公開前に設定します。
+          <a href={`mailto:${op.email}`} className="text-shu underline">
+            {op.email}
+          </a>
+          （BlueStamp お問い合わせ窓口）。分類ごとの件名の付け方は <Link href="/contact" className="text-shu underline">お問い合わせ</Link> ページをご覧ください。
         </p>
       </Block>
       <Block heading="関連ページ">
@@ -342,40 +374,34 @@ function About() {
    ============================================================ */
 
 function Contact() {
-  const mail = CONTACT_INFO.email;
+  const mail = OPERATOR_INFO.email;
   return (
     <>
-      <Block heading="お問い合わせの種類">
-        <ul className="divide-y divide-washi-line">
-          {CONTACT_CATEGORIES.map((c) => (
-            <li key={c.id} className="py-2.5 first:pt-0 last:pb-0">
-              <p className="text-[0.86rem] font-semibold text-sumi">{c.label}</p>
-              <p className="mt-0.5 text-[0.76rem] leading-relaxed text-sumi-mute">{c.hint}</p>
-            </li>
-          ))}
-        </ul>
+      <Block heading="お問い合わせ先">
+        <p>
+          BlueStamp お問い合わせ窓口
+          <br />
+          <a href={`mailto:${mail}`} className="text-[0.95rem] font-semibold text-shu underline" data-contact-email>
+            {mail}
+          </a>
+        </p>
+        <p className="text-[0.76rem] text-sumi-mute">
+          開発・配信：BlueStamp（個人運営：宮竹友孝）
+        </p>
       </Block>
-      <Block heading="受付方法">
-        {mail ? (
-          <>
-            <p>上の内容をご確認のうえ、件名の頭に「【神旅帳】」と付けてメールでご連絡ください。</p>
-            <a href={`mailto:${mail}?subject=${encodeURIComponent("【神旅帳】お問い合わせ")}`} className="btn btn-primary mt-2 block text-center">
-              {mail} にメールを作成する
-            </a>
-            <p className="mt-2 text-[0.74rem] text-sumi-mute">
-              いただいた情報はお問い合わせへの回答のためだけに利用します。個人情報は必要最小限の記載でお願いします（パスワードは記載しないでください）。
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="rounded-xl border border-kin/40 bg-[rgba(168,137,79,0.1)] px-3 py-2 text-[0.78rem] leading-relaxed text-[#7a5f2c]">
-              お問い合わせ窓口は<strong>公開前に設定します</strong>。現在は受信できる窓口が未設定のため、送信フォームは設置していません（送信されたように見せる偽のフォームは置いていません）。
-            </p>
-            <p className="mt-2">
-              窓口を設定するには、環境変数 <code>NEXT_PUBLIC_CONTACT_EMAIL</code> に受信用メールアドレスを指定してください。指定するとこのページにメール作成ボタンが表示されます。フォーム送信を使う場合は <code>NEXT_PUBLIC_CONTACT_FORM_ENDPOINT</code>（送信先URL）とサーバー側の受付処理を別途用意する必要があります。
-            </p>
-          </>
-        )}
+      <Block heading="お問い合わせの分類と件名">
+        <p className="text-[0.78rem] text-sumi-mute">
+          分類を選ぶと、件名が決まります。件名は「【神旅帳】…」の形式に揃えています。
+        </p>
+        <ContactActions email={mail} categories={CONTACT_CATEGORIES} />
+      </Block>
+      <Block heading="メールで送れない場合">
+        <p>
+          メールアプリが設定されていない端末では、上の「メールアドレスをコピー」でアドレスをコピーし、web メール（Gmail など）の宛先に貼り付けて送信してください。
+        </p>
+        <p className="text-[0.76rem] text-sumi-mute">
+          パスワードやクレジットカード番号は書かないでください。いただいた情報はお問い合わせへの回答のためにのみ利用します。
+        </p>
       </Block>
     </>
   );
@@ -465,7 +491,7 @@ export default async function InfoPage({ params }: { params: Promise<{ slug: str
       {key === "about" && <About />}
       {key === "contact" && <Contact />}
       {key === "premium" && <Premium />}
-      <p className="pt-1 text-center text-[0.62rem] text-sumi-mute">神旅帳 v2.15.0</p>
+      <p className="pt-1 text-center text-[0.62rem] text-sumi-mute">神旅帳 v{APP_VERSION}・BlueStamp</p>
     </InfoLayout>
   );
 }

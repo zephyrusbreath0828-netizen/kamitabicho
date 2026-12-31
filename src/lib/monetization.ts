@@ -1,13 +1,29 @@
 /**
- * 収益化の設定（v2.15.0）
+ * 収益化・運営情報の設定（v2.15.1）
  *
  * 方針: 基盤整備のみ。広告配信・課金は行わない。
- * - AdSense: 環境変数 NEXT_PUBLIC_ADSENSE_CLIENT が設定され、かつ ADSENSE_ENABLED が true のときだけ描画する。
+ * - AdSense: 環境変数 NEXT_PUBLIC_ADSENSE_CLIENT が設定され、かつ ADSENSE.enabled が true のときだけ描画する。
  *   未設定なら AdSlot は何も描画しない（空白の広告枠で画面を圧迫しない）。
  * - Stripe: 決済コード・APIキー・商品IDは一切持たない。購入操作は存在しない。
  */
 
-export const APP_VERSION = "2.15.0";
+export const APP_VERSION = "2.15.1";
+
+/* ---------------- 運営者・ブランド（v2.15.1 正式情報） ---------------- */
+
+export const OPERATOR_INFO = {
+  appName: "神旅帳",
+  /** 開発・配信ブランド（法人ではなく個人運営のブランド） */
+  brand: "BlueStamp",
+  /** 実際の運営者 */
+  name: "宮竹友孝",
+  /** 運営形態 */
+  entity: "個人運営",
+  /** 公式問い合わせメール */
+  email: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "bluestamp.support@gmail.com",
+  /** 公開URL */
+  siteUrl: "https://kamitabicho.vercel.app/",
+} as const;
 
 /* ---------------- AdSense（導入予定） ---------------- */
 
@@ -56,7 +72,7 @@ export const ADSENSE: {
   },
 };
 
-/** 実際に広告タグを描画してよいか（v2.15.0 では常に false） */
+/** 実際に広告タグを描画してよいか（v2.15.1 でも常に false） */
 export function adsRenderable(slot: string): boolean {
   return ADSENSE.enabled && ADSENSE.client !== "" && slot in ADSENSE.slots;
 }
@@ -88,7 +104,7 @@ export const FREE_FEATURES: Array<{ name: string; status: FeatureStatus; note?: 
 
 export const PREMIUM_FEATURES: Array<{ name: string; status: FeatureStatus; note?: string }> = [
   { name: "広告非表示", status: "planned", note: "広告配信の開始に合わせて提供" },
-  { name: "高度な参拝ルート作成", status: "planned" },
+  { name: "参拝ルート作成", status: "planned" },
   { name: "詳細な参拝統計", status: "planned" },
   { name: "参拝記録のエクスポート", status: "planned" },
   { name: "高度な巡礼計画", status: "planned" },
@@ -106,33 +122,67 @@ export const PREMIUM_ENTITLEMENT_FIELDS = [
   "stripe_subscription_id",
 ] as const;
 
-/* ---------------- お問い合わせ ---------------- */
+/* ---------------- お問い合わせ（v2.15.1: 公式窓口を設定） ---------------- */
 
 export const CONTACT_INFO = {
-  /** 公開前に運営者が設定する（未設定のあいだは送信できるように見せない） */
-  email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "",
-  /** フォーム送信先（Serverless Function / 外部フォーム）。未設定ならフォームを出さない */
-  formEndpoint: process.env.NEXT_PUBLIC_CONTACT_FORM_ENDPOINT ?? "",
+  /** BlueStamp 公式問い合わせメール（環境変数で差し替え可能） */
+  email: OPERATOR_INFO.email,
 } as const;
 
-export const CONTACT_CATEGORIES: Array<{ id: string; label: string; hint: string }> = [
-  { id: "shrine-fix", label: "神社情報の修正依頼", hint: "神社名・所在地・祭神・御利益などの誤り。神社名と都道府県、正しい内容、根拠（公式サイト等）をご記載ください。" },
-  { id: "bug", label: "不具合報告", hint: "発生した画面・操作・端末とOS・ブラウザ、表示されたメッセージをご記載ください。" },
-  { id: "account", label: "アカウント関連", hint: "ログインできない、データが引き継がれない等。ログインに使ったメールアドレスをご記載ください。" },
-  { id: "privacy", label: "個人情報関連", hint: "開示・訂正・削除のご依頼。対象のデータとログインに使ったメールアドレスをご記載ください。" },
-  { id: "ads", label: "広告関連", hint: "広告の表示内容・配置について。現在広告は配信していません。" },
-  { id: "premium", label: "プレミアム会員関連", hint: "プレミアム会員の内容について。現在お申し込み・決済は受け付けていません。" },
-  { id: "other", label: "その他", hint: "上記に当てはまらないご意見・ご質問。" },
+export type ContactCategory = { id: string; label: string; subject: string; hint: string };
+
+/**
+ * 問い合わせ分類と件名。
+ * 件名は Google Apps Script 側の分類（取り込み・振り分け）で使えるよう「【神旅帳】…」に統一する。
+ * GAS・スプレッドシート側の設定は変更しない。
+ */
+export const CONTACT_CATEGORIES: ContactCategory[] = [
+  {
+    id: "shrine-fix",
+    label: "神社情報の修正依頼",
+    subject: "【神旅帳】神社情報修正",
+    hint: "神社名・所在地・祭神・御利益などの誤り。神社名と都道府県、正しい内容、根拠（公式サイト等）をご記載ください。",
+  },
+  {
+    id: "bug",
+    label: "アプリの不具合",
+    subject: "【神旅帳】不具合報告",
+    hint: "発生した画面・操作・端末とOS・ブラウザ、表示されたメッセージをご記載ください。",
+  },
+  {
+    id: "howto",
+    label: "操作方法",
+    subject: "【神旅帳】操作方法",
+    hint: "お困りの操作と、お使いの端末（iPhone / Android / パソコン）をご記載ください。",
+  },
+  {
+    id: "account",
+    label: "アカウント関連",
+    subject: "【神旅帳】アカウント関連",
+    hint: "ログインできない、データが引き継がれない等。ログインに使ったメールアドレスをご記載ください。",
+  },
+  {
+    id: "privacy",
+    label: "個人情報の開示・訂正・削除",
+    subject: "【神旅帳】個人情報関連",
+    hint: "対象のデータと、ログインに使ったメールアドレスをご記載ください。本人確認のうえ対応します。",
+  },
+  {
+    id: "ads",
+    label: "広告関連",
+    subject: "【神旅帳】広告関連",
+    hint: "広告の表示内容・配置について。現在、広告は配信していません。",
+  },
+  {
+    id: "premium",
+    label: "プレミアム会員関連",
+    subject: "【神旅帳】プレミアム会員",
+    hint: "プレミアム会員の内容について。現在、お申し込み・決済は受け付けていません。",
+  },
+  {
+    id: "other",
+    label: "その他",
+    subject: "【神旅帳】その他",
+    hint: "上記に当てはまらないご意見・ご質問。",
+  },
 ];
-
-/* ---------------- 運営者情報 ---------------- */
-
-export const OPERATOR_INFO = {
-  /** 公開前に運営者が記入する。未記入の項目は画面に「公開前に設定」と表示される */
-  name: process.env.NEXT_PUBLIC_OPERATOR_NAME ?? "",
-  address: process.env.NEXT_PUBLIC_OPERATOR_ADDRESS ?? "",
-  phone: process.env.NEXT_PUBLIC_OPERATOR_PHONE ?? "",
-  contact: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "",
-} as const;
-
-export const OPERATOR_UNSET = "公開前に設定（未確定）";

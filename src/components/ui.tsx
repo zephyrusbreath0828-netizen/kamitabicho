@@ -209,3 +209,85 @@ export function AdSlot({ slot, className = "" }: { slot: string; className?: str
     </div>
   );
 }
+
+
+/**
+ * お問い合わせの分類選択・件名の反映・メール作成リンク・メールアドレスのコピー（v2.15.1）
+ * 分類を選ぶと件名（例: 【神旅帳】不具合報告）が変わり、mailto リンクにも反映される。
+ */
+export function ContactActions({
+  email,
+  categories,
+}: {
+  email: string;
+  categories: Array<{ id: string; label: string; subject: string; hint: string }>;
+}) {
+  const [selected, setSelected] = useState(categories[0]?.id ?? "");
+  const [copied, setCopied] = useState<"idle" | "ok" | "fail">("idle");
+  const current = categories.find((c) => c.id === selected) ?? categories[0];
+  const mailto = `mailto:${email}?subject=${encodeURIComponent(current.subject)}`;
+
+  const copy = async () => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(email);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = email;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (!ok) throw new Error("copy failed");
+      }
+      setCopied("ok");
+    } catch {
+      setCopied("fail");
+    }
+    window.setTimeout(() => setCopied("idle"), 3000);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="お問い合わせの分類">
+        {categories.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            data-contact-category={c.id}
+            className={`chip chip-btn ${selected === c.id ? "chip-active" : ""}`}
+            aria-pressed={selected === c.id}
+            onClick={() => setSelected(c.id)}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <p className="rounded-xl bg-washi-deep/40 px-3 py-2 text-[0.76rem] leading-relaxed text-sumi-soft">{current.hint}</p>
+      <div className="rounded-xl border border-washi-line bg-paper px-3 py-2">
+        <p className="text-[0.66rem] text-sumi-mute">件名</p>
+        <p className="text-[0.86rem] font-semibold text-sumi" data-mail-subject>
+          {current.subject}
+        </p>
+      </div>
+      <a href={mailto} className="btn btn-primary block text-center" data-mailto>
+        メールアプリで問い合わせる
+      </a>
+      <button type="button" className="btn btn-outline w-full" data-copy-email onClick={() => void copy()}>
+        {copied === "ok" ? "コピーしました" : copied === "fail" ? "コピーできませんでした" : "メールアドレスをコピー"}
+      </button>
+      {copied === "ok" && (
+        <p role="status" className="text-center text-[0.72rem] text-mori">
+          メールアドレスをコピーしました。
+        </p>
+      )}
+      {copied === "fail" && (
+        <p role="alert" className="text-center text-[0.72rem] text-shu-deep">
+          コピーできませんでした。アドレスを長押しして選択してください。
+        </p>
+      )}
+    </div>
+  );
+}

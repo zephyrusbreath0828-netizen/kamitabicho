@@ -314,7 +314,7 @@ export default function MyPage() {
           <Link href="/contact">お問い合わせ</Link>
         </nav>
 
-        <p className="pb-2 text-center text-[0.66rem] text-sumi-mute">神旅帳 v2.15.0</p>
+        <p className="pb-2 text-center text-[0.66rem] text-sumi-mute">神旅帳 v2.15.1</p>
       </div>
     </div>
   );
